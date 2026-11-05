@@ -77,12 +77,45 @@ function sanitizeTimezone(tz) {
   return tz.trim();
 }
 
+/**
+ * Extract clean original client IP address.
+ * Respects Render / reverse-proxy headers (x-forwarded-for, x-real-ip),
+ * removes IPv4-in-IPv6 prefixes (::ffff:), and normalizes localhost.
+ */
+export function extractClientIp(req) {
+  let ip = '';
+
+  const xff = req.headers['x-forwarded-for'];
+  if (xff && typeof xff === 'string') {
+    ip = xff.split(',')[0].trim();
+  } else if (req.headers['x-real-ip']) {
+    ip = String(req.headers['x-real-ip']).trim();
+  } else if (req.ip) {
+    ip = req.ip;
+  } else if (req.socket && req.socket.remoteAddress) {
+    ip = req.socket.remoteAddress;
+  }
+
+  if (!ip) ip = 'unknown';
+
+  // Strip ::ffff: IPv4-mapped prefix
+  if (ip.startsWith('::ffff:')) {
+    ip = ip.substring(7);
+  }
+
+  if (ip === '::1') {
+    ip = '127.0.0.1';
+  }
+
+  return ip;
+}
+
 // ── Handlers ─────────────────────────────────────────────────────────────────
 
 export async function recordVisit(req, res) {
   try {
-    const db     = getPool();
-    const ipHash = hashIp(req.ip || 'unknown');
+    const db       = getPool();
+    const clientIp = extractClientIp(req);
     const { browser, os } = parseUA(req.headers['user-agent'] || '');
 
     const body       = req.body || {};
@@ -90,8 +123,8 @@ export async function recordVisit(req, res) {
     const referrer   = sanitizeReferrer(body.referrer);
     const timezone   = sanitizeTimezone(body.timezone);
 
-    await insertVisit(db, { ipHash, browser, os, screenSize, referrer, timezone });
-    logger.info('Visit recorded', { ipHash });
+    await insertVisit(db, { ip: clientIp, browser, os, screenSize, referrer, timezone });
+    logger.info('Visit recorded', { ip: clientIp });
   } catch (err) {
     logger.error('Failed to record visit', { message: err.message });
   }
@@ -100,10 +133,10 @@ export async function recordVisit(req, res) {
 
 export async function recordLike(req, res) {
   try {
-    const db     = getPool();
-    const ipHash = hashIp(req.ip || 'unknown');
-    await insertLike(db, ipHash);
-    logger.info('Like recorded', { ipHash });
+    const db       = getPool();
+    const clientIp = extractClientIp(req);
+    await insertLike(db, clientIp);
+    logger.info('Like recorded', { ip: clientIp });
   } catch (err) {
     logger.error('Failed to record like', { message: err.message });
   }
@@ -112,16 +145,16 @@ export async function recordLike(req, res) {
 
 export async function recordSection(req, res) {
   try {
-    const db      = getPool();
-    const ipHash  = hashIp(req.ip || 'unknown');
-    const section = req.body?.section;
+    const db       = getPool();
+    const clientIp = extractClientIp(req);
+    const section  = req.body?.section;
 
     if (!VALID_SECTIONS.has(section)) {
       return res.status(200).json({ ok: true }); // silently ignore invalid
     }
 
-    await insertSectionView(db, ipHash, section);
-    logger.info('Section view recorded', { ipHash, section });
+    await insertSectionView(db, clientIp, section);
+    logger.info('Section view recorded', { ip: clientIp, section });
   } catch (err) {
     logger.error('Failed to record section view', { message: err.message });
   }

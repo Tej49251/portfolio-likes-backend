@@ -35,24 +35,23 @@ if (!RENDER_API_URL || !/^https:\/\//.test(RENDER_API_URL)) {
   process.exit(1);
 }
 
-const dashboardHtml = readFileSync(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8');
-const dashboardCss  = readFileSync(join(__dirname, '..', 'dashboard', 'dashboard.css'), 'utf8');
-const dashboardJs   = readFileSync(join(__dirname, '..', 'dashboard', 'dashboard.js'), 'utf8');
-
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${LOCAL_HOST}:${PORT}`);
 
   if (req.method === 'GET' && url.pathname === '/') {
+    const html = readFileSync(join(__dirname, '..', 'dashboard', 'index.html'), 'utf8');
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    return res.end(dashboardHtml);
+    return res.end(html);
   }
   if (req.method === 'GET' && url.pathname === '/dashboard.css') {
+    const css = readFileSync(join(__dirname, '..', 'dashboard', 'dashboard.css'), 'utf8');
     res.writeHead(200, { 'Content-Type': 'text/css; charset=utf-8' });
-    return res.end(dashboardCss);
+    return res.end(css);
   }
   if (req.method === 'GET' && url.pathname === '/dashboard.js') {
+    const js = readFileSync(join(__dirname, '..', 'dashboard', 'dashboard.js'), 'utf8');
     res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-    return res.end(dashboardJs);
+    return res.end(js);
   }
 
   // ── Proxy: GET /proxy/analytics → Render /admin/analytics ─────────────────

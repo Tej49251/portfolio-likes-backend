@@ -161,7 +161,7 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 
 .log-ts {
   color: var(--ts);
-  min-width: 180px;
+  min-width: 220px;
   flex-shrink: 0;
   font-size: .75rem;
 }
@@ -177,11 +177,13 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 .type-like    .log-type { color: var(--like); }
 .type-section .log-type { color: var(--section); }
 
+.log-ip,
 .log-hash {
-  color: var(--hash);
-  min-width: 110px;
+  color: #38bdf8;
+  min-width: 145px;
   flex-shrink: 0;
   font-size: .75rem;
+  font-weight: 500;
 }
 
 .log-data {

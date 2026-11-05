@@ -130,11 +130,12 @@ function buildLogLine(row) {
   badge.textContent = `[${padR(type, 7)}]`;
   line.appendChild(badge);
 
-  // IP hash
-  const hash = document.createElement('span');
-  hash.className = 'log-hash';
-  hash.textContent = `hash=${row.ip_hash || 'unknown'}`;
-  line.appendChild(hash);
+  // IP address (or fallback hash)
+  const ipEl = document.createElement('span');
+  ipEl.className = 'log-ip';
+  const valIp = row.ip || row.ip_hash || 'unknown';
+  ipEl.textContent = `ip=${valIp}`;
+  line.appendChild(ipEl);
 
   // Data fields
   const data = document.createElement('span');
@@ -194,9 +195,18 @@ function formatTS(iso) {
   if (!iso) return '—';
   try {
     const d = new Date(iso);
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())} `
-         + `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())} UTC`;
+    // Format to Indian Standard Time (IST - Asia/Kolkata)
+    const options = {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    };
+    return new Intl.DateTimeFormat('en-IN', options).format(d) + ' IST';
   } catch { return iso; }
 }
 

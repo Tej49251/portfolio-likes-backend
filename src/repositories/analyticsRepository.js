@@ -9,33 +9,36 @@
 
 // ── Writes ──────────────────────────────────────────────────────────────────
 
-export async function insertVisit(db, { ipHash, browser, os, screenSize, referrer, timezone }) {
+export async function insertVisit(db, { ip, ipHash, browser, os, screenSize, referrer, timezone }) {
+  const visitorIp = ip || ipHash || 'unknown';
   await db.query(
-    `INSERT INTO visits (ip_hash, browser, os, screen_size, referrer, timezone, visited_at)
-     VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
-    [ipHash, browser || null, os || null, screenSize || null, referrer || null, timezone || null]
+    `INSERT INTO visits (ip, ip_hash, browser, os, screen_size, referrer, timezone, visited_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
+    [visitorIp, visitorIp, browser || null, os || null, screenSize || null, referrer || null, timezone || null]
   );
 }
 
-export async function insertSectionView(db, ipHash, section) {
-  // Prevent abuse: max 1 row per ip_hash+section per 10 minutes
+export async function insertSectionView(db, ip, section) {
+  const visitorIp = ip || 'unknown';
+  // Prevent abuse: max 1 row per ip+section per 10 minutes
   const existing = await db.query(
     `SELECT id FROM section_views
-     WHERE ip_hash = $1 AND section = $2 AND viewed_at > NOW() - INTERVAL '10 minutes'
+     WHERE (ip = $1 OR ip_hash = $1) AND section = $2 AND viewed_at > NOW() - INTERVAL '10 minutes'
      LIMIT 1`,
-    [ipHash, section]
+    [visitorIp, section]
   );
   if (existing.rows.length > 0) return; // deduplicate
   await db.query(
-    `INSERT INTO section_views (ip_hash, section, viewed_at) VALUES ($1, $2, NOW())`,
-    [ipHash, section]
+    `INSERT INTO section_views (ip, ip_hash, section, viewed_at) VALUES ($1, $1, $2, NOW())`,
+    [visitorIp, section]
   );
 }
 
-export async function insertLike(db, ipHash) {
+export async function insertLike(db, ip) {
+  const visitorIp = ip || 'unknown';
   await db.query(
-    `INSERT INTO likes_log (ip_hash, liked_at) VALUES ($1, NOW())`,
-    [ipHash]
+    `INSERT INTO likes_log (ip, ip_hash, liked_at) VALUES ($1, $1, NOW())`,
+    [visitorIp]
   );
 }
 
@@ -44,12 +47,12 @@ export async function insertLike(db, ipHash) {
 export async function getStats(db) {
   const result = await db.query(`
     SELECT
-      (SELECT COUNT(*)           FROM visits)                                                   AS total_visits,
-      (SELECT COUNT(DISTINCT ip_hash) FROM visits)                                              AS unique_visitors,
-      (SELECT COUNT(*)           FROM likes_log)                                                AS total_likes,
-      (SELECT COUNT(*)           FROM section_views)                                            AS total_section_views,
-      (SELECT COUNT(*)           FROM visits    WHERE visited_at > NOW() - INTERVAL '24 hours') AS today_visits,
-      (SELECT COUNT(*)           FROM likes_log WHERE liked_at   > NOW() - INTERVAL '24 hours') AS today_likes
+      (SELECT COUNT(*)                     FROM visits)                                                   AS total_visits,
+      (SELECT COUNT(DISTINCT COALESCE(ip, ip_hash)) FROM visits)                                          AS unique_visitors,
+      (SELECT COUNT(*)                     FROM likes_log)                                                AS total_likes,
+      (SELECT COUNT(*)                     FROM section_views)                                            AS total_section_views,
+      (SELECT COUNT(*)                     FROM visits    WHERE visited_at > NOW() - INTERVAL '24 hours') AS today_visits,
+      (SELECT COUNT(*)                     FROM likes_log WHERE liked_at   > NOW() - INTERVAL '24 hours') AS today_likes
   `);
   const r = result.rows[0];
   return {
@@ -78,18 +81,18 @@ export async function getTopSections(db) {
 export async function getLogFeed(db, limit = 200) {
   const safe = Math.min(Math.max(1, parseInt(limit, 10) || 200), 1000);
   const result = await db.query(`
-    SELECT 'VISIT'   AS type, id, ip_hash,
+    SELECT 'VISIT'   AS type, id, COALESCE(ip, ip_hash) AS ip,
            visited_at  AS ts,
            browser, os, screen_size AS screen, referrer, timezone,
            NULL AS section
     FROM visits
     UNION ALL
-    SELECT 'LIKE'    AS type, id, ip_hash,
+    SELECT 'LIKE'    AS type, id, COALESCE(ip, ip_hash) AS ip,
            liked_at    AS ts,
            NULL, NULL, NULL, NULL, NULL, NULL
     FROM likes_log
     UNION ALL
-    SELECT 'SECTION' AS type, id, ip_hash,
+    SELECT 'SECTION' AS type, id, COALESCE(ip, ip_hash) AS ip,
            viewed_at   AS ts,
            NULL, NULL, NULL, NULL, NULL, section
     FROM section_views
