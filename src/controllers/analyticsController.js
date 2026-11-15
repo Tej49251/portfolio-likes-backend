@@ -116,15 +116,16 @@ export async function recordVisit(req, res) {
   try {
     const db       = getPool();
     const clientIp = extractClientIp(req);
+    const body     = req.body || {};
+    const isOwner  = Boolean(body.isOwner) || clientIp === '127.0.0.1' || clientIp === '::1';
     const { browser, os } = parseUA(req.headers['user-agent'] || '');
 
-    const body       = req.body || {};
     const screenSize = VALID_SCREENS.has(body.screenSize) ? body.screenSize : null;
     const referrer   = sanitizeReferrer(body.referrer);
     const timezone   = sanitizeTimezone(body.timezone);
 
-    await insertVisit(db, { ip: clientIp, browser, os, screenSize, referrer, timezone });
-    logger.info('Visit recorded', { ip: clientIp });
+    await insertVisit(db, { ip: clientIp, isOwner, browser, os, screenSize, referrer, timezone });
+    logger.info('Visit recorded', { ip: clientIp, isOwner });
   } catch (err) {
     logger.error('Failed to record visit', { message: err.message });
   }
@@ -135,8 +136,10 @@ export async function recordLike(req, res) {
   try {
     const db       = getPool();
     const clientIp = extractClientIp(req);
-    await insertLike(db, clientIp);
-    logger.info('Like recorded', { ip: clientIp });
+    const body     = req.body || {};
+    const isOwner  = Boolean(body.isOwner) || clientIp === '127.0.0.1' || clientIp === '::1';
+    await insertLike(db, clientIp, isOwner);
+    logger.info('Like recorded', { ip: clientIp, isOwner });
   } catch (err) {
     logger.error('Failed to record like', { message: err.message });
   }
@@ -147,14 +150,16 @@ export async function recordSection(req, res) {
   try {
     const db       = getPool();
     const clientIp = extractClientIp(req);
-    const section  = req.body?.section;
+    const body     = req.body || {};
+    const isOwner  = Boolean(body.isOwner) || clientIp === '127.0.0.1' || clientIp === '::1';
+    const section  = body.section;
 
     if (!VALID_SECTIONS.has(section)) {
       return res.status(200).json({ ok: true }); // silently ignore invalid
     }
 
-    await insertSectionView(db, clientIp, section);
-    logger.info('Section view recorded', { ip: clientIp, section });
+    await insertSectionView(db, clientIp, section, isOwner);
+    logger.info('Section view recorded', { ip: clientIp, section, isOwner });
   } catch (err) {
     logger.error('Failed to record section view', { message: err.message });
   }

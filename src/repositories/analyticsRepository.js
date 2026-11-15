@@ -9,17 +9,19 @@
 
 // ── Writes ──────────────────────────────────────────────────────────────────
 
-export async function insertVisit(db, { ip, ipHash, browser, os, screenSize, referrer, timezone }) {
+export async function insertVisit(db, { ip, ipHash, isOwner, browser, os, screenSize, referrer, timezone }) {
   const visitorIp = ip || ipHash || 'unknown';
+  const ownerFlag = Boolean(isOwner);
   await db.query(
-    `INSERT INTO visits (ip, ip_hash, browser, os, screen_size, referrer, timezone, visited_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
-    [visitorIp, visitorIp, browser || null, os || null, screenSize || null, referrer || null, timezone || null]
+    `INSERT INTO visits (ip, ip_hash, is_owner, browser, os, screen_size, referrer, timezone, visited_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())`,
+    [visitorIp, visitorIp, ownerFlag, browser || null, os || null, screenSize || null, referrer || null, timezone || null]
   );
 }
 
-export async function insertSectionView(db, ip, section) {
+export async function insertSectionView(db, ip, section, isOwner = false) {
   const visitorIp = ip || 'unknown';
+  const ownerFlag = Boolean(isOwner);
   // Prevent abuse: max 1 row per ip+section per 10 minutes
   const existing = await db.query(
     `SELECT id FROM section_views
@@ -29,16 +31,17 @@ export async function insertSectionView(db, ip, section) {
   );
   if (existing.rows.length > 0) return; // deduplicate
   await db.query(
-    `INSERT INTO section_views (ip, ip_hash, section, viewed_at) VALUES ($1, $1, $2, NOW())`,
-    [visitorIp, section]
+    `INSERT INTO section_views (ip, ip_hash, section, is_owner, viewed_at) VALUES ($1, $1, $2, $3, NOW())`,
+    [visitorIp, section, ownerFlag]
   );
 }
 
-export async function insertLike(db, ip) {
+export async function insertLike(db, ip, isOwner = false) {
   const visitorIp = ip || 'unknown';
+  const ownerFlag = Boolean(isOwner);
   await db.query(
-    `INSERT INTO likes_log (ip, ip_hash, liked_at) VALUES ($1, $1, NOW())`,
-    [visitorIp]
+    `INSERT INTO likes_log (ip, ip_hash, is_owner, liked_at) VALUES ($1, $1, $2, NOW())`,
+    [visitorIp, ownerFlag]
   );
 }
 
@@ -81,18 +84,18 @@ export async function getTopSections(db) {
 export async function getLogFeed(db, limit = 200) {
   const safe = Math.min(Math.max(1, parseInt(limit, 10) || 200), 1000);
   const result = await db.query(`
-    SELECT 'VISIT'   AS type, id, COALESCE(ip, ip_hash) AS ip,
+    SELECT 'VISIT'   AS type, id, COALESCE(ip, ip_hash) AS ip, is_owner,
            visited_at  AS ts,
            browser, os, screen_size AS screen, referrer, timezone,
            NULL AS section
     FROM visits
     UNION ALL
-    SELECT 'LIKE'    AS type, id, COALESCE(ip, ip_hash) AS ip,
+    SELECT 'LIKE'    AS type, id, COALESCE(ip, ip_hash) AS ip, is_owner,
            liked_at    AS ts,
            NULL, NULL, NULL, NULL, NULL, NULL
     FROM likes_log
     UNION ALL
-    SELECT 'SECTION' AS type, id, COALESCE(ip, ip_hash) AS ip,
+    SELECT 'SECTION' AS type, id, COALESCE(ip, ip_hash) AS ip, is_owner,
            viewed_at   AS ts,
            NULL, NULL, NULL, NULL, NULL, section
     FROM section_views

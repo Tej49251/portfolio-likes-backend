@@ -186,6 +186,31 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
   font-weight: 500;
 }
 
+.log-owner {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.15);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  padding: 0 .4rem;
+  border-radius: 3px;
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  margin-right: .5rem;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.term-btn-tag {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.4);
+  text-decoration: none;
+}
+.term-btn-tag:hover {
+  background: rgba(251, 191, 36, 0.15);
+  border-color: #fbbf24;
+  color: #fbbf24;
+}
+
 .log-data {
   color: var(--text);
   flex: 1;

@@ -137,6 +137,14 @@ function buildLogLine(row) {
   ipEl.textContent = `ip=${valIp}`;
   line.appendChild(ipEl);
 
+  // Owner badge if visited by you
+  if (row.is_owner) {
+    const ownerEl = document.createElement('span');
+    ownerEl.className = 'log-owner';
+    ownerEl.textContent = '[YOU]';
+    line.appendChild(ownerEl);
+  }
+
   // Data fields
   const data = document.createElement('span');
   data.className = 'log-data';
