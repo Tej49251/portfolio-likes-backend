@@ -110,7 +110,73 @@ export function extractClientIp(req) {
   return ip;
 }
 
-// ── Handlers ─────────────────────────────────────────────────────────────────
+// ── LeetCode Profile Cache & Proxy ───────────────────────────────────────────
+
+let leetcodeCache = null;
+let leetcodeCacheTime = 0;
+const LEETCODE_CACHE_TTL = 8 * 60 * 60 * 1000; // 8 hours
+
+export async function getLeetCodeStats(_req, res) {
+  const now = Date.now();
+  if (leetcodeCache && (now - leetcodeCacheTime < LEETCODE_CACHE_TTL)) {
+    return res.status(200).json(leetcodeCache);
+  }
+
+  try {
+    const [base, heatmap, badges, contests] = await Promise.all([
+      fetch('https://leetcode-stats.tashif.codes/tej_26').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+      fetch('https://leetcode-stats.tashif.codes/tej_26/heatmap?view=last_365').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+      fetch('https://leetcode-stats.tashif.codes/tej_26/badges').then(r => r.ok ? r.json() : {}).catch(() => ({})),
+      fetch('https://leetcode-stats.tashif.codes/tej_26/contests').then(r => r.ok ? r.json() : {}).catch(() => ({}))
+    ]);
+
+    const totalSolved = base.totalSolved || 360;
+    const ranking = base.ranking || 397188;
+    const rating = Math.round(contests.rating || 1398);
+    const globalRanking = contests.globalRanking || ranking;
+    const activeDays = heatmap.activeDays || 94;
+    const maxStreak = heatmap.longestStreak || 30;
+    const currentStreak = heatmap.currentStreak || 18;
+    const badgeCount = Array.isArray(badges.badges) ? badges.badges.length : 6;
+    const recentActivity = Array.isArray(heatmap.dailyContributions)
+      ? heatmap.dailyContributions.slice(-28).map(d => ({ date: d.date, level: d.level || 0, count: d.count || 0 }))
+      : [];
+
+    leetcodeCache = {
+      username: 'tej_26',
+      profileUrl: 'https://leetcode.com/u/tej_26/',
+      totalSolved,
+      ranking,
+      rating,
+      globalRanking,
+      activeDays,
+      maxStreak,
+      currentStreak,
+      badgeCount,
+      recentActivity,
+      updatedAt: new Date().toISOString()
+    };
+    leetcodeCacheTime = now;
+    return res.status(200).json(leetcodeCache);
+  } catch (err) {
+    logger.error('Failed to fetch leetcode stats', { message: err.message });
+    if (leetcodeCache) return res.status(200).json(leetcodeCache);
+    return res.status(200).json({
+      username: 'tej_26',
+      profileUrl: 'https://leetcode.com/u/tej_26/',
+      totalSolved: 360,
+      ranking: 397188,
+      rating: 1398,
+      globalRanking: 755924,
+      activeDays: 94,
+      maxStreak: 30,
+      currentStreak: 18,
+      badgeCount: 6,
+      recentActivity: [],
+      updatedAt: new Date().toISOString()
+    });
+  }
+}
 
 export async function recordVisit(req, res) {
   try {

@@ -9,7 +9,7 @@
 
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { recordVisit, recordLike, recordSection } from '../controllers/analyticsController.js';
+import { recordVisit, recordLike, recordSection, getLeetCodeStats } from '../controllers/analyticsController.js';
 
 const silent200 = (_req, res) => res.status(200).json({ ok: true });
 
@@ -40,6 +40,7 @@ export function createAnalyticsRoutes() {
   router.post('/visit',   visitLimiter,   recordVisit);
   router.post('/like',    likeLimiter,    recordLike);
   router.post('/section', sectionLimiter, recordSection);
+  router.get('/leetcode', getLeetCodeStats);
 
   return router;
 }
