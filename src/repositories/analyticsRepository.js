@@ -144,6 +144,31 @@ export async function deleteIpLabel(db, ip) {
   return true;
 }
 
+// ── Starred logs (protected from deletion) ───────────────────────────────────
+
+export async function getStarredLogs(db) {
+  try {
+    const result = await db.query(`SELECT item_key FROM starred_logs`);
+    return result.rows.map(r => r.item_key);
+  } catch {
+    return [];
+  }
+}
+
+export async function setStarredLog(db, itemKey, isStarred) {
+  if (!itemKey) return false;
+  const key = String(itemKey).trim();
+  if (isStarred) {
+    await db.query(
+      `INSERT INTO starred_logs (item_key, starred_at) VALUES ($1, NOW()) ON CONFLICT (item_key) DO NOTHING`,
+      [key]
+    );
+  } else {
+    await db.query(`DELETE FROM starred_logs WHERE item_key = $1`, [key]);
+  }
+  return true;
+}
+
 // ── Delete logs ──────────────────────────────────────────────────────────────
 
 export async function deleteLogEntries(db, items = []) {

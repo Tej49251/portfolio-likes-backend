@@ -5,6 +5,7 @@
  * - Real-time IP and text search/filtering
  * - Custom device & IP labeling (persisted to database + localStorage)
  * - Row selection & batch/individual deletion
+ * - Star & protect logs from accidental deletion
  * - Click-to-filter by IP
  * All rendering uses textContent — never innerHTML. XSS-safe.
  */
@@ -14,19 +15,24 @@
 // ── State ──────────────────────────────────────────────────────────────────
 let allRows = [];
 let ipLabels = {};
+let starredItemKeys = new Set(); // Set of "TYPE:ID" (protected logs)
 let selectedItemKeys = new Set(); // Set of "TYPE:ID"
 let searchQuery = '';
-let currentTypeFilter = 'all'; // 'all' | 'visit' | 'like' | 'section' | 'owner' | 'labeled'
+let currentTypeFilter = 'all'; // 'all' | 'visit' | 'like' | 'section' | 'owner' | 'labeled' | 'starred'
 let autoTimer = null;
 let currentModalIp = null;
 let pendingDeleteItems = null; // null or [{ type, id }] or { ip }
 
-const LOCAL_LABELS_KEY = 'portfolio_ip_labels_cache';
+const LOCAL_LABELS_KEY  = 'portfolio_ip_labels_cache';
+const LOCAL_STARRED_KEY = 'portfolio_starred_logs_cache';
 
-// Load cached labels on startup
+// Load cached labels & stars on startup
 try {
-  const cached = localStorage.getItem(LOCAL_LABELS_KEY);
-  if (cached) ipLabels = JSON.parse(cached) || {};
+  const cachedLabels = localStorage.getItem(LOCAL_LABELS_KEY);
+  if (cachedLabels) ipLabels = JSON.parse(cachedLabels) || {};
+
+  const cachedStars = localStorage.getItem(LOCAL_STARRED_KEY);
+  if (cachedStars) starredItemKeys = new Set(JSON.parse(cachedStars) || []);
 } catch { /* silent */ }
 
 // ── DOM refs ───────────────────────────────────────────────────────────────
@@ -81,6 +87,14 @@ async function loadData() {
       ipLabels = { ...ipLabels, ...data.ipLabels };
       try {
         localStorage.setItem(LOCAL_LABELS_KEY, JSON.stringify(ipLabels));
+      } catch { /* storage limit */ }
+    }
+
+    // Merge database starred logs with local cache
+    if (Array.isArray(data.starredLogs)) {
+      data.starredLogs.forEach(k => starredItemKeys.add(k));
+      try {
+        localStorage.setItem(LOCAL_STARRED_KEY, JSON.stringify([...starredItemKeys]));
       } catch { /* storage limit */ }
     }
 
@@ -145,9 +159,11 @@ function getVisibleRows() {
 
   return allRows.filter((row) => {
     const type = (row.type || '').toLowerCase();
-    const ip = (row.ip || row.ip_hash || '').toLowerCase();
+    const rawIp = (row.ip || row.ip_hash || '').toLowerCase();
     const labelObj = ipLabels[row.ip || row.ip_hash];
     const label = labelObj ? labelObj.label.toLowerCase() : '';
+    const itemKey = `${(row.type || '').toUpperCase()}:${row.id}`;
+    const isStarred = starredItemKeys.has(itemKey);
 
     // Filter pill check
     if (filterType === 'visit' && type !== 'visit') return false;
@@ -155,11 +171,12 @@ function getVisibleRows() {
     if (filterType === 'section' && type !== 'section') return false;
     if (filterType === 'owner' && !row.is_owner) return false;
     if (filterType === 'labeled' && !label) return false;
+    if (filterType === 'starred' && !isStarred) return false;
 
     // Search query check
     if (!q) return true;
 
-    if (ip.includes(q)) return true;
+    if (rawIp.includes(q)) return true;
     if (label.includes(q)) return true;
     if (type.includes(q)) return true;
     if (row.is_owner && (q === 'you' || q === '[you]' || q === 'owner')) return true;
@@ -249,39 +266,60 @@ function buildLogLine(row) {
   const rawIp = row.ip || row.ip_hash || 'unknown';
   const itemKey = `${type}:${row.id}`;
   const isSelected = selectedItemKeys.has(itemKey);
+  const isStarred = starredItemKeys.has(itemKey);
 
   const line = document.createElement('div');
-  line.className = `log-line type-${type.toLowerCase()}${isSelected ? ' selected' : ''}`;
+  line.className = `log-line type-${type.toLowerCase()}${isSelected ? ' selected' : ''}${isStarred ? ' is-starred' : ''}`;
   line.dataset.key = itemKey;
 
-  // 1. Checkbox column
+  // 1. Checkbox column (disabled if log is starred to protect it from deletion)
   const cbCol = document.createElement('span');
   cbCol.className = 'col-select';
   const cb = document.createElement('input');
   cb.type = 'checkbox';
   cb.className = 'log-cb';
   cb.checked = isSelected;
-  cb.title = 'Select log entry';
-  cb.onchange = (e) => {
-    toggleRowSelect(itemKey, e.target.checked);
-    line.classList.toggle('selected', e.target.checked);
-  };
+
+  if (isStarred) {
+    cb.disabled = true;
+    cb.title = '★ Starred log is locked and protected from deletion.';
+  } else {
+    cb.title = 'Select log entry for deletion';
+    cb.onchange = (e) => {
+      toggleRowSelect(itemKey, e.target.checked);
+      line.classList.toggle('selected', e.target.checked);
+    };
+  }
   cbCol.appendChild(cb);
   line.appendChild(cbCol);
 
-  // 2. Timestamp column
+  // 2. Star button column
+  const starCol = document.createElement('span');
+  starCol.className = 'col-star';
+  const starBtn = document.createElement('button');
+  starBtn.className = `star-btn${isStarred ? ' is-starred' : ''}`;
+  starBtn.textContent = '★';
+  starBtn.title = isStarred ? 'Starred log (protected from deletion). Click to unstar.' : 'Click to star & protect this log from deletion.';
+  starBtn.onclick = (e) => {
+    e.stopPropagation();
+    toggleStar(itemKey, !isStarred);
+  };
+  starCol.appendChild(starBtn);
+  line.appendChild(starCol);
+
+  // 3. Timestamp column
   const ts = document.createElement('span');
   ts.className = 'log-ts col-ts';
   ts.textContent = formatTS(row.ts);
   line.appendChild(ts);
 
-  // 3. Type column
+  // 4. Type column
   const badge = document.createElement('span');
   badge.className = 'log-type col-type';
   badge.textContent = `[${padR(type, 7)}]`;
   line.appendChild(badge);
 
-  // 4. IP / Device Column
+  // 5. IP / Device Column
   const ipCol = document.createElement('span');
   ipCol.className = 'col-ip';
 
@@ -308,9 +346,21 @@ function buildLogLine(row) {
 
   line.appendChild(ipCol);
 
-  // 5. Details column (Owner & Label badges + data)
+  // 6. Details column (Owner & Label badges + data)
   const data = document.createElement('span');
   data.className = 'log-data col-details';
+
+  // Starred badge
+  if (isStarred) {
+    const starBadge = document.createElement('span');
+    starBadge.className = 'log-owner';
+    starBadge.style.color = '#fbbf24';
+    starBadge.style.background = 'rgba(251, 191, 36, 0.2)';
+    starBadge.style.borderColor = '#fbbf24';
+    starBadge.textContent = '★ STARRED';
+    starBadge.title = 'Protected log';
+    data.appendChild(starBadge);
+  }
 
   // Owner badge
   if (row.is_owner) {
@@ -354,25 +404,67 @@ function buildLogLine(row) {
 
   line.appendChild(data);
 
-  // 6. Action column (Delete single row on hover)
+  // 7. Action column (Delete single row on hover — disabled if starred)
   const actCol = document.createElement('span');
   actCol.className = 'col-actions';
   const delBtn = document.createElement('button');
-  delBtn.className = 'del-row-btn';
-  delBtn.textContent = '🗑';
-  delBtn.title = 'Delete this log entry';
-  delBtn.onclick = (e) => {
-    e.stopPropagation();
-    promptDeleteSingleRow(type, row.id, rawIp);
-  };
+
+  if (isStarred) {
+    delBtn.className = 'del-row-btn';
+    delBtn.textContent = '🔒';
+    delBtn.title = 'Starred log is locked. Unstar it to allow deletion.';
+    delBtn.style.opacity = '0.35';
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      alert('This log is starred and protected from accidental deletion. Please unstar it first if you wish to delete it.');
+    };
+  } else {
+    delBtn.className = 'del-row-btn';
+    delBtn.textContent = '🗑';
+    delBtn.title = 'Delete this log entry';
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      promptDeleteSingleRow(type, row.id, rawIp);
+    };
+  }
   actCol.appendChild(delBtn);
   line.appendChild(actCol);
 
   return line;
 }
 
+// ── Star / Protection Logic ────────────────────────────────────────────────
+async function toggleStar(itemKey, isStarred) {
+  if (isStarred) {
+    starredItemKeys.add(itemKey);
+    selectedItemKeys.delete(itemKey); // Deselect if selected
+  } else {
+    starredItemKeys.delete(itemKey);
+  }
+
+  try {
+    localStorage.setItem(LOCAL_STARRED_KEY, JSON.stringify([...starredItemKeys]));
+  } catch { /* storage limit */ }
+
+  applyFilterAndRender();
+  setStatus('ok', isStarred ? `★ Protected log ${itemKey}` : `☆ Unstarred log ${itemKey}`);
+
+  // Persist to database via proxy
+  try {
+    await fetch('/proxy/star-log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemKey, isStarred }),
+    });
+  } catch (err) {
+    console.warn('Backend star sync warning:', err);
+  }
+}
+
 // ── Selection Logic ────────────────────────────────────────────────────────
 function toggleRowSelect(itemKey, checked) {
+  if (starredItemKeys.has(itemKey)) return; // Never select starred items
+
   if (checked) {
     selectedItemKeys.add(itemKey);
   } else {
@@ -386,6 +478,8 @@ function toggleSelectAll(checked) {
   const visible = getVisibleRows();
   visible.forEach((row) => {
     const key = `${(row.type || '').toUpperCase()}:${row.id}`;
+    if (starredItemKeys.has(key)) return; // Skip starred items
+
     if (checked) {
       selectedItemKeys.add(key);
     } else {
@@ -398,7 +492,10 @@ function toggleSelectAll(checked) {
 function selectAllMatching() {
   const visible = getVisibleRows();
   visible.forEach((row) => {
-    selectedItemKeys.add(`${(row.type || '').toUpperCase()}:${row.id}`);
+    const key = `${(row.type || '').toUpperCase()}:${row.id}`;
+    if (!starredItemKeys.has(key)) {
+      selectedItemKeys.add(key);
+    }
   });
   applyFilterAndRender();
 }
@@ -420,13 +517,16 @@ function updateBatchBar() {
 
 function updateSelectAllCheckbox(visibleRows) {
   if (!selectAllCb) return;
-  if (visibleRows.length === 0) {
+
+  const selectableVisible = visibleRows.filter(r => !starredItemKeys.has(`${(r.type || '').toUpperCase()}:${r.id}`));
+
+  if (selectableVisible.length === 0) {
     selectAllCb.checked = false;
     selectAllCb.indeterminate = false;
     return;
   }
   let selectedVisibleCount = 0;
-  visibleRows.forEach((row) => {
+  selectableVisible.forEach((row) => {
     if (selectedItemKeys.has(`${(row.type || '').toUpperCase()}:${row.id}`)) {
       selectedVisibleCount++;
     }
@@ -435,7 +535,7 @@ function updateSelectAllCheckbox(visibleRows) {
   if (selectedVisibleCount === 0) {
     selectAllCb.checked = false;
     selectAllCb.indeterminate = false;
-  } else if (selectedVisibleCount === visibleRows.length) {
+  } else if (selectedVisibleCount === selectableVisible.length) {
     selectAllCb.checked = true;
     selectAllCb.indeterminate = false;
   } else {
@@ -532,6 +632,12 @@ async function removeCurrentIpLabel() {
 
 // ── Delete Logs Modal & Logic ──────────────────────────────────────────────
 function promptDeleteSingleRow(type, id, ip) {
+  const itemKey = `${type}:${id}`;
+  if (starredItemKeys.has(itemKey)) {
+    alert('This log is starred and protected from deletion. Please unstar it first.');
+    return;
+  }
+
   pendingDeleteItems = [{ type, id }];
   deleteConfirmTxt.textContent = `Delete this 1 [${type}] log entry for ${ip}?`;
   deleteModal.style.display = 'flex';
@@ -543,12 +649,19 @@ function confirmDeleteSelected() {
 
   const items = [];
   selectedItemKeys.forEach((key) => {
-    const [type, id] = key.split(':');
-    items.push({ type, id: parseInt(id, 10) });
+    if (!starredItemKeys.has(key)) {
+      const [type, id] = key.split(':');
+      items.push({ type, id: parseInt(id, 10) });
+    }
   });
 
+  if (items.length === 0) {
+    alert('Selected items are all starred / protected. Unstar them first to delete.');
+    return;
+  }
+
   pendingDeleteItems = items;
-  deleteConfirmTxt.textContent = `Are you sure you want to permanently delete ${count} selected log entries?`;
+  deleteConfirmTxt.textContent = `Are you sure you want to permanently delete ${items.length} selected log entries from Neon database?`;
   deleteModal.style.display = 'flex';
 }
 
@@ -566,13 +679,7 @@ async function executeDeleteLogs() {
 
   const itemsToDelete = pendingDeleteItems;
   deleteModal.style.display = 'none';
-  setStatus('loading', `deleting ${itemsToDelete.length} logs...`);
-
-  // Optimistically remove from local state
-  const deletedSet = new Set(itemsToDelete.map(it => `${it.type}:${it.id}`));
-  allRows = allRows.filter(r => !deletedSet.has(`${(r.type || '').toUpperCase()}:${r.id}`));
-  itemsToDelete.forEach(it => selectedItemKeys.delete(`${it.type}:${it.id}`));
-  applyFilterAndRender();
+  setStatus('loading', `deleting ${itemsToDelete.length} logs from Neon database...`);
 
   try {
     const res = await fetch('/proxy/delete-logs', {
@@ -584,15 +691,27 @@ async function executeDeleteLogs() {
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;
       try { const j = await res.json(); if (j.message) msg = j.message; } catch {}
+
+      if (res.status === 404) {
+        msg += ' — Local admin server needs to be restarted: stop (Ctrl+C) and run "node local-admin-server/server.js"';
+      }
       throw new Error(msg);
     }
 
     const data = await res.json();
-    setStatus('ok', `deleted ${data.deletedCount || itemsToDelete.length} logs permanently`);
+
+    // Remove deleted items from memory
+    const deletedSet = new Set(itemsToDelete.map(it => `${it.type}:${it.id}`));
+    allRows = allRows.filter(r => !deletedSet.has(`${(r.type || '').toUpperCase()}:${r.id}`));
+    itemsToDelete.forEach(it => selectedItemKeys.delete(`${it.type}:${it.id}`));
+
+    applyFilterAndRender();
+    setStatus('ok', `successfully deleted ${data.deletedCount || itemsToDelete.length} logs from PostgreSQL`);
   } catch (err) {
+    alert(`Could not delete from database:\n\n${err.message}\n\nPlease check your terminal running local-admin-server.`);
     setStatus('error', `delete error: ${err.message}`);
-    // Reload data to resync
-    setTimeout(loadData, 1500);
+    // Reload to stay in sync with server truth
+    setTimeout(loadData, 2000);
   }
 }
 

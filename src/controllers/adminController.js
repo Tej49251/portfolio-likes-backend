@@ -16,29 +16,51 @@ import {
   deleteIpLabel as repoDeleteIpLabel,
   deleteLogEntries,
   deleteLogsByIp as repoDeleteLogsByIp,
+  getStarredLogs,
+  setStarredLog as repoSetStarredLog,
 } from '../repositories/analyticsRepository.js';
 import { getPool } from '../config/database.js';
 import logger from '../config/logger.js';
 
 /**
  * GET /admin/analytics?limit=N
- * Returns: { stats, topSections, logFeed, ipLabels }
+ * Returns: { stats, topSections, logFeed, ipLabels, starredLogs }
  */
 export async function getAnalytics(req, res, next) {
   try {
     const limit = parseInt(req.query.limit, 10) || 200;
     const db = getPool();
 
-    const [stats, topSections, logFeed, ipLabels] = await Promise.all([
+    const [stats, topSections, logFeed, ipLabels, starredLogs] = await Promise.all([
       getStats(db),
       getTopSections(db),
       getLogFeed(db, limit),
       getIpLabels(db),
+      getStarredLogs(db),
     ]);
 
     logger.info('Admin: analytics fetched', { logEntries: logFeed.length });
 
-    res.status(200).json({ stats, topSections, logFeed, ipLabels });
+    res.status(200).json({ stats, topSections, logFeed, ipLabels, starredLogs });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /admin/star-log
+ * Body: { itemKey: string, isStarred: boolean }
+ */
+export async function starLog(req, res, next) {
+  try {
+    const { itemKey, isStarred } = req.body || {};
+    if (!itemKey) {
+      return res.status(400).json({ message: 'itemKey is required.' });
+    }
+    const db = getPool();
+    await repoSetStarredLog(db, itemKey, Boolean(isStarred));
+    logger.info('Admin: set starred log', { itemKey, isStarred: Boolean(isStarred) });
+    res.status(200).json({ success: true, itemKey, isStarred: Boolean(isStarred) });
   } catch (err) {
     next(err);
   }

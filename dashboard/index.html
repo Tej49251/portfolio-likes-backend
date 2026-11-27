@@ -77,6 +77,7 @@
         <button class="pill" data-filter="section" onclick="setTypeFilter('section')">sections</button>
         <button class="pill" data-filter="owner" onclick="setTypeFilter('owner')">[YOU]</button>
         <button class="pill" data-filter="labeled" onclick="setTypeFilter('labeled')">labeled</button>
+        <button class="pill pill-star" data-filter="starred" onclick="setTypeFilter('starred')">⭐ starred</button>
       </div>
       <div id="search-stats" class="search-stats-text"></div>
     </div>
@@ -100,7 +101,8 @@
 
     <!-- ── Log feed ─────────────────────────────────────────────── -->
     <div class="log-header">
-      <span class="col-select"><input type="checkbox" id="select-all-cb" onchange="toggleSelectAll(this.checked)" title="Select all visible" /></span>
+      <span class="col-select"><input type="checkbox" id="select-all-cb" onchange="toggleSelectAll(this.checked)" title="Select all visible (starred logs are protected)" /></span>
+      <span class="col-star-hdr">★</span>
       <span class="dim col-ts">timestamp (IST)      </span>
       <span class="dim col-type">type     </span>
       <span class="dim col-ip">ip / device            </span>

@@ -113,6 +113,14 @@ export async function initializeSchema() {
     )
   `);
 
+  // ── Starred logs table (protected logs that cannot be deleted by mistake) ─
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS starred_logs (
+      item_key   TEXT PRIMARY KEY,
+      starred_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
   // Indexes for fast dashboard queries
   await db.query(`CREATE INDEX IF NOT EXISTS idx_visits_at   ON visits        (visited_at DESC)`);
   await db.query(`CREATE INDEX IF NOT EXISTS idx_sections_at ON section_views (viewed_at  DESC)`);

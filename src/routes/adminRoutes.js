@@ -14,6 +14,7 @@ import {
   deleteLogs,
   setIpLabel,
   deleteIpLabel,
+  starLog,
 } from '../controllers/adminController.js';
 
 const router = Router();
@@ -25,6 +26,9 @@ router.get('/analytics', getAnalytics);
 
 // POST /admin/delete-logs
 router.post('/delete-logs', deleteLogs);
+
+// POST /admin/star-log
+router.post('/star-log', starLog);
 
 // POST /admin/ip-label
 router.post('/ip-label', setIpLabel);
