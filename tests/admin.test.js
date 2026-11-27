@@ -110,3 +110,35 @@ describe('GET /admin/analytics — authentication', () => {
     expect(JSON.stringify(res.body)).not.toContain('Connection refused');
   });
 });
+
+describe('POST /admin/delete-logs & IP labels', () => {
+  it('deletes selected log items', async () => {
+    mockDb.query.mockResolvedValueOnce({ rowCount: 2 });
+    const res = await request(app)
+      .post('/admin/delete-logs')
+      .set('Authorization', `Bearer ${ADMIN_SECRET}`)
+      .send({ items: [{ type: 'VISIT', id: 1 }, { type: 'VISIT', id: 2 }] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, deletedCount: 2 });
+  });
+
+  it('sets an IP label', async () => {
+    mockDb.query.mockResolvedValueOnce({ rowCount: 1 });
+    const res = await request(app)
+      .post('/admin/ip-label')
+      .set('Authorization', `Bearer ${ADMIN_SECRET}`)
+      .send({ ip: '192.168.1.1', label: 'My Phone' });
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.label).toBe('My Phone');
+  });
+
+  it('deletes an IP label', async () => {
+    mockDb.query.mockResolvedValueOnce({ rowCount: 1 });
+    const res = await request(app)
+      .delete('/admin/ip-label/192.168.1.1')
+      .set('Authorization', `Bearer ${ADMIN_SECRET}`);
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+  });
+});

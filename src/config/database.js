@@ -102,6 +102,17 @@ export async function initializeSchema() {
   await db.query(`UPDATE likes_log SET ip_hash = COALESCE(ip_hash, ip::TEXT, 'legacy') WHERE ip_hash IS NULL OR ip_hash = ''`)
     .catch(() => {});
 
+  // ── IP Labels table (custom nicknames/tags for visitor devices & IPs) ─────
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS ip_labels (
+      ip         TEXT PRIMARY KEY,
+      label      TEXT NOT NULL,
+      color      TEXT DEFAULT '#fbbf24',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
   // Indexes for fast dashboard queries
   await db.query(`CREATE INDEX IF NOT EXISTS idx_visits_at   ON visits        (visited_at DESC)`);
   await db.query(`CREATE INDEX IF NOT EXISTS idx_sections_at ON section_views (viewed_at  DESC)`);

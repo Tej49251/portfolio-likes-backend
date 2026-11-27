@@ -18,7 +18,6 @@ import {
   insertSectionView,
 } from '../repositories/analyticsRepository.js';
 import { getPool } from '../config/database.js';
-import { hashIp } from '../middleware/ipHasher.js';
 import logger from '../config/logger.js';
 
 // Allowed section names (whitelist to prevent junk data)

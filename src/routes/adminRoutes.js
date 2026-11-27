@@ -9,7 +9,12 @@
 
 import { Router } from 'express';
 import { adminAuth } from '../middleware/adminAuth.js';
-import { getAnalytics } from '../controllers/adminController.js';
+import {
+  getAnalytics,
+  deleteLogs,
+  setIpLabel,
+  deleteIpLabel,
+} from '../controllers/adminController.js';
 
 const router = Router();
 
@@ -17,5 +22,14 @@ router.use(adminAuth);
 
 // GET /admin/analytics?limit=N
 router.get('/analytics', getAnalytics);
+
+// POST /admin/delete-logs
+router.post('/delete-logs', deleteLogs);
+
+// POST /admin/ip-label
+router.post('/ip-label', setIpLabel);
+
+// DELETE /admin/ip-label/:ip
+router.delete('/ip-label/:ip?', deleteIpLabel);
 
 export default router;

@@ -104,3 +104,97 @@ export async function getLogFeed(db, limit = 200) {
   `, [safe]);
   return result.rows;
 }
+
+// ── IP Labels (custom nicknames/tags) ────────────────────────────────────────
+
+export async function getIpLabels(db) {
+  try {
+    const result = await db.query(`SELECT ip, label, color, updated_at FROM ip_labels ORDER BY updated_at DESC`);
+    const map = {};
+    for (const row of result.rows) {
+      map[row.ip] = { label: row.label, color: row.color || '#fbbf24' };
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+export async function setIpLabel(db, ip, label, color = '#fbbf24') {
+  if (!ip || !label) return null;
+  const cleanIp = String(ip).trim();
+  const cleanLabel = String(label).trim().slice(0, 50);
+  const cleanColor = String(color).trim().slice(0, 20);
+
+  await db.query(`
+    INSERT INTO ip_labels (ip, label, color, updated_at)
+    VALUES ($1, $2, $3, NOW())
+    ON CONFLICT (ip) DO UPDATE
+      SET label = EXCLUDED.label,
+          color = EXCLUDED.color,
+          updated_at = NOW()
+  `, [cleanIp, cleanLabel, cleanColor]);
+
+  return { ip: cleanIp, label: cleanLabel, color: cleanColor };
+}
+
+export async function deleteIpLabel(db, ip) {
+  if (!ip) return false;
+  await db.query(`DELETE FROM ip_labels WHERE ip = $1`, [String(ip).trim()]);
+  return true;
+}
+
+// ── Delete logs ──────────────────────────────────────────────────────────────
+
+export async function deleteLogEntries(db, items = []) {
+  if (!Array.isArray(items) || items.length === 0) return 0;
+
+  const visitIds = [];
+  const likeIds = [];
+  const sectionIds = [];
+
+  for (const item of items) {
+    if (!item || !item.id || !item.type) continue;
+    const id = parseInt(item.id, 10);
+    if (isNaN(id)) continue;
+
+    const type = String(item.type).toUpperCase();
+    if (type === 'VISIT') visitIds.push(id);
+    else if (type === 'LIKE') likeIds.push(id);
+    else if (type === 'SECTION') sectionIds.push(id);
+  }
+
+  let totalDeleted = 0;
+
+  if (visitIds.length > 0) {
+    const res = await db.query(`DELETE FROM visits WHERE id = ANY($1::int[])`, [visitIds]);
+    totalDeleted += res.rowCount || 0;
+  }
+  if (likeIds.length > 0) {
+    const res = await db.query(`DELETE FROM likes_log WHERE id = ANY($1::int[])`, [likeIds]);
+    totalDeleted += res.rowCount || 0;
+  }
+  if (sectionIds.length > 0) {
+    const res = await db.query(`DELETE FROM section_views WHERE id = ANY($1::int[])`, [sectionIds]);
+    totalDeleted += res.rowCount || 0;
+  }
+
+  return totalDeleted;
+}
+
+export async function deleteLogsByIp(db, ip) {
+  if (!ip) return 0;
+  const targetIp = String(ip).trim();
+  let totalDeleted = 0;
+
+  const res1 = await db.query(`DELETE FROM visits WHERE ip = $1 OR ip_hash = $1`, [targetIp]);
+  totalDeleted += res1.rowCount || 0;
+
+  const res2 = await db.query(`DELETE FROM likes_log WHERE ip = $1 OR ip_hash = $1`, [targetIp]);
+  totalDeleted += res2.rowCount || 0;
+
+  const res3 = await db.query(`DELETE FROM section_views WHERE ip = $1 OR ip_hash = $1`, [targetIp]);
+  totalDeleted += res3.rowCount || 0;
+
+  return totalDeleted;
+}

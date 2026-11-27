@@ -63,6 +63,32 @@
       <span id="top-sections-list"></span>
     </div>
 
+    <!-- ── Search & Filter Controls ──────────────────────────────── -->
+    <div class="search-filter-bar">
+      <div class="search-box-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="log-search-input" class="term-search-input" placeholder="Search / filter logs by IP, browser, OS, section, label... (press /)" oninput="handleSearchInput()" />
+        <button id="search-clear-btn" class="search-clear-btn" onclick="clearSearch()" style="display:none" title="Clear search">✕</button>
+      </div>
+      <div class="filter-pills">
+        <button class="pill active" data-filter="all" onclick="setTypeFilter('all')">all</button>
+        <button class="pill" data-filter="visit" onclick="setTypeFilter('visit')">visits</button>
+        <button class="pill" data-filter="like" onclick="setTypeFilter('like')">likes</button>
+        <button class="pill" data-filter="section" onclick="setTypeFilter('section')">sections</button>
+        <button class="pill" data-filter="owner" onclick="setTypeFilter('owner')">[YOU]</button>
+        <button class="pill" data-filter="labeled" onclick="setTypeFilter('labeled')">labeled</button>
+      </div>
+      <div id="search-stats" class="search-stats-text"></div>
+    </div>
+
+    <!-- ── Batch Selection Action Bar ────────────────────────────── -->
+    <div id="batch-bar" class="batch-bar" style="display:none">
+      <span class="batch-count"><span id="selected-count">0</span> selected</span>
+      <button class="term-btn term-btn-danger" onclick="confirmDeleteSelected()">🗑 delete selected</button>
+      <button class="term-btn" onclick="clearSelection()">deselect all</button>
+      <button class="term-btn" onclick="selectAllMatching()">select all matching</button>
+    </div>
+
     <!-- ── Loading / Error ─────────────────────────────────────── -->
     <div id="state-loading" class="state-line" style="display:none">
       <span class="blink">▮</span> <span class="dim">connecting to render... (cold start may take 30–60s)</span>
@@ -74,12 +100,77 @@
 
     <!-- ── Log feed ─────────────────────────────────────────────── -->
     <div class="log-header">
-      <span class="dim">timestamp (UTC)      </span>
-      <span class="dim">type     </span>
-      <span class="dim">hash         </span>
-      <span class="dim">details</span>
+      <span class="col-select"><input type="checkbox" id="select-all-cb" onchange="toggleSelectAll(this.checked)" title="Select all visible" /></span>
+      <span class="dim col-ts">timestamp (IST)      </span>
+      <span class="dim col-type">type     </span>
+      <span class="dim col-ip">ip / device            </span>
+      <span class="dim col-details">details</span>
+      <span class="dim col-actions">actions</span>
     </div>
     <div id="log-feed" class="log-feed"></div>
+
+    <!-- ── Label IP Modal ────────────────────────────────────────── -->
+    <div id="label-modal" class="term-modal-backdrop" style="display:none" onclick="closeLabelModal(event)">
+      <div class="term-modal" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <span class="modal-title">🏷️ Label Device / IP</span>
+          <button class="modal-close" onclick="closeLabelModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="modal-field">
+            <label class="modal-label">IP Address / Identifier:</label>
+            <div id="modal-ip-display" class="modal-code"></div>
+          </div>
+          <div class="modal-field">
+            <label class="modal-label">Custom Device Label (e.g. "My Laptop", "Mom's Phone", "College Wi-Fi"):</label>
+            <input type="text" id="modal-label-input" class="term-input" placeholder="Enter custom label..." maxlength="40" />
+          </div>
+          <div class="modal-presets">
+            <span class="preset-title">Presets:</span>
+            <button class="preset-tag" onclick="setPresetLabel('My Laptop')">My Laptop</button>
+            <button class="preset-tag" onclick="setPresetLabel('Mobile Phone')">Mobile Phone</button>
+            <button class="preset-tag" onclick="setPresetLabel('Home Wi-Fi')">Home Wi-Fi</button>
+            <button class="preset-tag" onclick="setPresetLabel('College')">College</button>
+            <button class="preset-tag" onclick="setPresetLabel('Office')">Office</button>
+            <button class="preset-tag" onclick="setPresetLabel('Recruiter')">Recruiter</button>
+          </div>
+          <div class="modal-field">
+            <label class="modal-label">Badge Color:</label>
+            <div class="color-options">
+              <label class="color-opt"><input type="radio" name="label-color" value="#fbbf24" checked /><span class="color-dot" style="background:#fbbf24"></span> Amber</label>
+              <label class="color-opt"><input type="radio" name="label-color" value="#38bdf8" /><span class="color-dot" style="background:#38bdf8"></span> Sky</label>
+              <label class="color-opt"><input type="radio" name="label-color" value="#a855f7" /><span class="color-dot" style="background:#a855f7"></span> Purple</label>
+              <label class="color-opt"><input type="radio" name="label-color" value="#4ade80" /><span class="color-dot" style="background:#4ade80"></span> Emerald</label>
+              <label class="color-opt"><input type="radio" name="label-color" value="#f43f5e" /><span class="color-dot" style="background:#f43f5e"></span> Rose</label>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="modal-delete-btn" class="term-btn term-btn-danger" onclick="removeCurrentIpLabel()" style="display:none">remove label</button>
+          <div style="flex:1"></div>
+          <button class="term-btn" onclick="closeLabelModal()">cancel</button>
+          <button class="term-btn term-btn-save" onclick="saveCurrentIpLabel()">save label</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Delete Confirmation Modal ─────────────────────────────── -->
+    <div id="delete-modal" class="term-modal-backdrop" style="display:none" onclick="closeDeleteModal(event)">
+      <div class="term-modal" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <span class="modal-title modal-danger-title">⚠️ Confirm Delete Logs</span>
+          <button class="modal-close" onclick="closeDeleteModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          <p id="delete-confirm-text">Are you sure you want to delete these log entries?</p>
+          <p class="delete-warning">This action cannot be undone. Selected logs will be permanently deleted from database.</p>
+        </div>
+        <div class="modal-footer">
+          <button class="term-btn" onclick="closeDeleteModal()">cancel</button>
+          <button id="confirm-delete-action-btn" class="term-btn term-btn-danger" onclick="executeDeleteLogs()">permanently delete</button>
+        </div>
+      </div>
+    </div>
 
   </div>
   <script src="/dashboard.js"></script>

@@ -54,23 +54,36 @@ const server = createServer(async (req, res) => {
     return res.end(js);
   }
 
-  // ── Proxy: GET /proxy/analytics → Render /admin/analytics ─────────────────
-  if (req.method === 'GET' && url.pathname === '/proxy/analytics') {
-    const limit = url.searchParams.get('limit') || '100';
-    const safeLimit = Math.min(Math.max(1, parseInt(limit, 10) || 100), 500);
+  // ── Proxy: /proxy/* → Render /admin/* ────────────────────────────────────
+  if (url.pathname.startsWith('/proxy/')) {
+    const adminPath = url.pathname.replace(/^\/proxy/, '');
+    const targetUrl = `${RENDER_API_URL}/admin${adminPath}${url.search}`;
 
     try {
-      const apiRes = await fetch(
-        `${RENDER_API_URL}/admin/analytics?limit=${safeLimit}`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${ADMIN_SECRET}`,
-            Accept: 'application/json',
-          },
-          signal: AbortSignal.timeout(30_000),
-        }
-      );
+      let reqBody = undefined;
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        reqBody = await new Promise((resolve) => {
+          let chunks = [];
+          req.on('data', c => chunks.push(c));
+          req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        });
+      }
+
+      const headers = {
+        Authorization: `Bearer ${ADMIN_SECRET}`,
+        Accept: 'application/json',
+      };
+      if (reqBody) {
+        headers['Content-Type'] = 'application/json';
+      }
+
+      const apiRes = await fetch(targetUrl, {
+        method: req.method,
+        headers,
+        body: reqBody || undefined,
+        signal: AbortSignal.timeout(30_000),
+      });
+
       const body = await apiRes.text();
       res.writeHead(apiRes.status, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(body);
